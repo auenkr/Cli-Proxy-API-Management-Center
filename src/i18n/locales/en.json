@@ -2559,6 +2559,7 @@
     "drag_hint": "Drag an account onto a day to create a window, or onto a block to share it. You can also use the Add buttons.",
     "weekly_precedence": "One-off plans take priority. When weekly windows overlap, the first eligible block in the list wins.",
     "quick_title": "New window",
+    "quick_edit_title": "Edit window",
     "quick_add": "Add",
     "quick_more": "More options",
     "browse_days": "Browse by day",

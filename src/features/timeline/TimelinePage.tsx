@@ -576,9 +576,7 @@ export function TimelinePage() {
       >
         <nav className={styles.tabs} aria-label={t('timeline.providers')}>
           {providers.map((name) => {
-            const count = draft.filter(
-              (b) => b.provider === name && (b.weekly || Date.parse(b.until) > now)
-            ).length;
+            const count = (status?.accounts ?? []).filter((a) => a.provider === name).length;
             return (
               <button
                 key={name}
@@ -658,6 +656,8 @@ export function TimelinePage() {
                 disabled={saving || loading}
                 canCreate={eligibleAccounts.length > 0}
                 onSelect={focusWindow}
+                onUpdate={(key, quick) => updateBlock(key, quick)}
+                onDelete={removeBlock}
                 defaults={{
                   accounts: eligibleAccounts[0] ? [eligibleAccounts[0].id] : [],
                   strategy: '',

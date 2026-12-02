@@ -48,6 +48,8 @@ interface WeekMapProps {
   disabled: boolean;
   canCreate: boolean;
   onSelect: (key: number) => void;
+  onUpdate: (key: number, block: QuickBlock) => void;
+  onDelete: (key: number) => void;
   defaults: Omit<QuickBlock, 'weekly'>;
   onCreate: (block: QuickBlock, openEditor: boolean, beforeKey?: number) => void;
   onShare: (key: number, accountId: string) => void;
@@ -71,6 +73,8 @@ export function WeekMap({
   disabled,
   canCreate,
   onSelect,
+  onUpdate,
+  onDelete,
   defaults,
   onCreate,
   onShare,
@@ -82,12 +86,17 @@ export function WeekMap({
   const [anchor, setAnchor] = useState<Cell | null>(null);
   const [cursor, setCursor] = useState<Cell | null>(null);
   const [dropCell, setDropCell] = useState<Cell | null>(null);
-  const [choice, setChoice] = useState<{ cell: Cell; accountId?: string } | null>(null);
+  const [choice, setChoice] = useState<{
+    cell: Cell;
+    accountId?: string;
+    point: { x: number; y: number };
+  } | null>(null);
   const choiceRef = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState<{
     weekly: WeeklyWindow;
     accounts: string[];
     anchor: { x: number; y: number };
+    edit?: MapBlock;
   } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const closePending = useCallback(() => setPending(null), [setPending]);
@@ -105,6 +114,18 @@ export function WeekMap({
       weekly,
       accounts,
       anchor: { x: x - (rect?.left ?? 0), y: y - (rect?.top ?? 0) },
+    });
+  };
+
+  const openEdit = (block: MapBlock, x: number, y: number) => {
+    if (!block.weekly) return;
+    const rect = wrapRef.current?.getBoundingClientRect();
+    setChoice(null);
+    setPending({
+      weekly: block.weekly,
+      accounts: block.accounts,
+      anchor: { x: x - (rect?.left ?? 0), y: y - (rect?.top ?? 0) },
+      edit: block,
     });
   };
 
@@ -147,13 +168,13 @@ export function WeekMap({
     return { background: `linear-gradient(to bottom, ${stops.join(', ')})` };
   };
 
-  const chooseBlock = (cell: Cell, accountId?: string) => {
+  const chooseBlock = (cell: Cell, point: { x: number; y: number }, accountId?: string) => {
     const chain = slotBlocks(blocks, WEEK[cell.row], cell.slot);
     if (chain.length > 1) {
-      setChoice({ cell, accountId });
+      setChoice({ cell, accountId, point });
     } else if (chain[0]) {
       if (accountId) onShare(chain[0].key, accountId);
-      else onSelect(chain[0].key);
+      else openEdit(chain[0], point.x, point.y);
     }
     return chain.length > 0;
   };
@@ -222,7 +243,12 @@ export function WeekMap({
     setAnchor(null);
     setCursor(null);
     if (!end) return;
-    if (start.row === end.row && start.slot === end.slot && chooseBlock(start)) return;
+    if (
+      start.row === end.row &&
+      start.slot === end.slot &&
+      chooseBlock(start, { x: event.clientX, y: event.clientY })
+    )
+      return;
     if (!canCreate) return;
     // A single click on an empty slot creates a one-hour window.
     const last =
@@ -255,7 +281,9 @@ export function WeekMap({
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       originRef.current = event.currentTarget;
-      if (!chooseBlock(cell) && canCreate)
+      const rect = event.currentTarget.getBoundingClientRect();
+      const point = { x: rect.left + rect.width / 2, y: rect.bottom };
+      if (!chooseBlock(cell, point) && canCreate)
         openAt(
           windowFromSelection(
             cell.row,
@@ -286,7 +314,7 @@ export function WeekMap({
     const cell = cellAt(event.clientX, event.clientY);
     if (!cell || !accounts.some((account) => account.id === id && !account.disabled)) return;
     originRef.current = event.target instanceof HTMLElement ? event.target : null;
-    if (!chooseBlock(cell, id))
+    if (!chooseBlock(cell, { x: event.clientX, y: event.clientY }, id))
       openPending(
         windowFromSelection(
           cell.row,
@@ -301,12 +329,13 @@ export function WeekMap({
       );
   };
 
-  const conflicts = pending
-    ? planBlocks.filter((block) => {
-        const weekly = block.weekly;
-        return weekly && validWeekly(weekly) && possibleRoutingConflict(pending.weekly, weekly);
-      })
-    : [];
+  const conflicts =
+    pending && !pending.edit
+      ? planBlocks.filter((block) => {
+          const weekly = block.weekly;
+          return weekly && validWeekly(weekly) && possibleRoutingConflict(pending.weekly, weekly);
+        })
+      : [];
   const firstConflict = conflicts[0];
   const hasCrossZoneConflict = conflicts.some((block) => block.weekly?.timeZone !== timeZone);
   const selection =
@@ -509,7 +538,7 @@ export function WeekMap({
               onClick={() => {
                 setChoice(null);
                 if (choice.accountId) onShare(block.key, choice.accountId);
-                else onSelect(block.key);
+                else openEdit(block, choice.point.x, choice.point.y);
               }}
             >
               {block.weekly?.start}–{block.weekly?.end} · {describe(block)}
@@ -529,8 +558,29 @@ export function WeekMap({
       )}
       {pending && (
         <QuickCreate
-          key={`${pending.anchor.x}:${pending.anchor.y}`}
-          initial={{ ...defaults, weekly: pending.weekly, accounts: pending.accounts }}
+          key={`${pending.anchor.x}:${pending.anchor.y}:${pending.edit?.key ?? ''}`}
+          initial={
+            pending.edit
+              ? {
+                  weekly: pending.weekly,
+                  accounts: pending.accounts,
+                  strategy: pending.edit.strategy,
+                  max5h: pending.edit.max5h,
+                  maxWeekly: pending.edit.maxWeekly,
+                }
+              : { ...defaults, weekly: pending.weekly, accounts: pending.accounts }
+          }
+          editing={!!pending.edit}
+          onDelete={
+            pending.edit
+              ? () => {
+                  const key = pending.edit?.key;
+                  setPending(null);
+                  restoreFocus();
+                  if (key !== undefined) onDelete(key);
+                }
+              : undefined
+          }
           accounts={accounts}
           conflictKey={firstConflict?.key}
           crossZonePriority={hasCrossZoneConflict}
@@ -540,9 +590,13 @@ export function WeekMap({
           onCancel={closePending}
           restoreFocus={restoreFocus}
           onSave={(block, openEditor, beforeKey) => {
+            const edit = pending.edit;
             setPending(null);
             if (!openEditor) restoreFocus();
-            onCreate(block, openEditor, beforeKey);
+            if (edit) {
+              onUpdate(edit.key, block);
+              if (openEditor) onSelect(edit.key);
+            } else onCreate(block, openEditor, beforeKey);
           }}
         />
       )}

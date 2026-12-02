@@ -2565,6 +2565,7 @@
     "drag_hint": "Kéo tài khoản vào một ngày để tạo khung giờ, hoặc vào một khối để dùng chung. Bạn cũng có thể dùng các nút thêm.",
     "weekly_precedence": "Lịch một lần được ưu tiên. Khi các khung giờ hằng tuần trùng nhau, khối đủ điều kiện đầu tiên trong danh sách được dùng.",
     "quick_title": "Khung giờ mới",
+    "quick_edit_title": "Chỉnh sửa khung giờ",
     "quick_add": "Thêm",
     "quick_more": "Tùy chọn khác",
     "browse_days": "Xem theo ngày",

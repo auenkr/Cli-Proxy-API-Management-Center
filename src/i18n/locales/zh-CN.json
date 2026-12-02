@@ -2557,6 +2557,7 @@
     "drag_hint": "将账号拖到某一天以创建时段，或拖到已有区块以共享该时段。也可以使用添加按钮。",
     "weekly_precedence": "一次性计划优先。每周时段重叠时，使用列表中第一个符合条件的区块。",
     "quick_title": "新建时段",
+    "quick_edit_title": "编辑时段",
     "quick_add": "添加",
     "quick_more": "更多选项",
     "browse_days": "按天浏览",

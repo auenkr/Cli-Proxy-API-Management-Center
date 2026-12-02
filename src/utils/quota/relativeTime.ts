@@ -67,10 +67,37 @@ function getRelativeFormatter(locale?: string): Intl.RelativeTimeFormat {
   return formatter;
 }
 
-/** Localized relative phrase, e.g. `in 11 days` / `11 天后` / `11 days ago`. */
+/**
+ * Two-part countdown for the future (`2 hr 40 min`, `8 days 3 hr`) so a
+ * rounded single unit never hides the remainder. Past instants keep the
+ * coarse "ago" phrase.
+ */
 export function formatRelativeInstant(targetMs: number, nowMs: number, locale?: string): string {
-  const { value, unit } = relativeTimeParts(targetMs, nowMs);
-  return getRelativeFormatter(locale).format(value, unit);
+  const delta = targetMs - nowMs;
+  if (delta < 0) {
+    const { value, unit } = relativeTimeParts(targetMs, nowMs);
+    return getRelativeFormatter(locale).format(value, unit);
+  }
+  const totalMinutes = Math.max(1, Math.floor(delta / MINUTE_MS));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  const part = (value: number, unit: 'day' | 'hour' | 'minute') => {
+    try {
+      return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short' }).format(
+        value
+      );
+    } catch {
+      return `${value} ${unit}`;
+    }
+  };
+  const parts =
+    days > 0
+      ? [part(days, 'day'), hours > 0 ? part(hours, 'hour') : '']
+      : hours > 0
+        ? [part(hours, 'hour'), minutes > 0 ? part(minutes, 'minute') : '']
+        : [part(minutes, 'minute'), ''];
+  return parts.filter(Boolean).join(' ');
 }
 
 /**

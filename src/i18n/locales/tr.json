@@ -2559,6 +2559,7 @@
     "drag_hint": "Bir saat aralığı oluşturmak için hesabı bir güne, paylaşmak için bir bloğa sürükleyin. Ekle düğmelerini de kullanabilirsiniz.",
     "weekly_precedence": "Tek seferlik planlar önceliklidir. Haftalık aralıklar çakışırsa listedeki ilk uygun blok kullanılır.",
     "quick_title": "Yeni pencere",
+    "quick_edit_title": "Aralığı düzenle",
     "quick_add": "Ekle",
     "quick_more": "Diğer seçenekler",
     "browse_days": "Güne göre göz at",

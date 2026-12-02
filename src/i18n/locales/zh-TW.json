@@ -2585,6 +2585,7 @@
     "drag_hint": "將帳號拖到某一天以建立時段，或拖到現有區塊以共用時段。也可使用新增按鈕。",
     "weekly_precedence": "單次計畫優先。每週時段重疊時，使用清單中第一個符合條件的區塊。",
     "quick_title": "新增時段",
+    "quick_edit_title": "編輯時段",
     "quick_add": "新增",
     "quick_more": "更多選項",
     "browse_days": "按天瀏覽",

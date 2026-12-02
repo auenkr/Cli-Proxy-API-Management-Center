@@ -28,6 +28,8 @@ interface QuickCreateProps {
   onChange: (weekly: WeeklyWindow) => void;
   onCancel: () => void;
   restoreFocus: () => void;
+  editing?: boolean;
+  onDelete?: () => void;
   onSave: (block: QuickBlock, openEditor: boolean, beforeKey?: number) => void;
 }
 
@@ -50,6 +52,8 @@ export function QuickCreate({
   onChange,
   onCancel,
   restoreFocus,
+  editing,
+  onDelete,
   onSave,
 }: QuickCreateProps) {
   const { t, i18n } = useTranslation();
@@ -150,7 +154,7 @@ export function QuickCreate({
       className={styles.card}
       style={mobile ? undefined : { left: position.left, top: position.top, width: WIDTH }}
       role="dialog"
-      aria-label={t('timeline.quick_title')}
+      aria-label={t(editing ? 'timeline.quick_edit_title' : 'timeline.quick_title')}
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
@@ -160,7 +164,7 @@ export function QuickCreate({
       }}
     >
       <div className={styles.header}>
-        <strong>{t('timeline.quick_title')}</strong>
+        <strong>{t(editing ? 'timeline.quick_edit_title' : 'timeline.quick_title')}</strong>
         <button
           type="button"
           className={styles.close}
@@ -298,6 +302,11 @@ export function QuickCreate({
       )}
 
       <div className={styles.actions}>
+        {onDelete && (
+          <button type="button" className={styles.danger} onClick={onDelete}>
+            {t('common.delete')}
+          </button>
+        )}
         <button
           type="button"
           className={styles.link}
@@ -312,7 +321,7 @@ export function QuickCreate({
           disabled={!valid}
           onClick={() => submit(false)}
         >
-          {t('timeline.quick_add')}
+          {t(editing ? 'common.save' : 'timeline.quick_add')}
         </button>
       </div>
     </div>
