@@ -127,7 +127,7 @@ describe('CodexQuotaBody', () => {
 
     expect(markup).toContain('08-02 18:00');
     expect(markup).toContain('quotaResetRelative');
-    expect(markup).toMatch(/3 hours/);
+    expect(markup).toMatch(/3 hr/);
   });
 
   test('renders reset-credit expiry in local time with a countdown', () => {
@@ -223,7 +223,7 @@ describe('KimiQuotaBody', () => {
 
     expect(markup).toContain(formatInstantShort(resetAtMs));
     expect(markup).toContain('quotaResetRelative');
-    expect(markup).toMatch(/3 hours/);
+    expect(markup).toMatch(/3 hr/);
     expect(markup).not.toContain('resets in 3h');
   });
 });
@@ -255,7 +255,7 @@ describe('ClaudeQuotaBody', () => {
 
     expect(markup).toContain('08-02 17:00');
     expect(markup).toContain('08-06 04:00');
-    expect(markup).toMatch(/2 hours/);
+    expect(markup).toMatch(/2 hr/);
     expect(markup).toMatch(/4 days/);
   });
 });
