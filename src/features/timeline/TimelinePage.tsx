@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -25,6 +26,8 @@ import {
   weekdayAt,
 } from './weeklyWindow';
 import { AccountFields } from './AccountFields';
+import { WeekMap, type WeekMapHandle } from './WeekMap';
+import { possibleRoutingConflict, windowFromSelection } from './weekGrid';
 
 const DEFAULT_MAX_5H = 85;
 const DEFAULT_MAX_WEEKLY = 90;
@@ -135,18 +138,22 @@ function UsageBar({
 export function TimelinePage() {
   const { t, i18n } = useTranslation();
   const showNotification = useNotificationStore((state) => state.showNotification);
+  const showConfirmation = useNotificationStore((state) => state.showConfirmation);
   const [status, setStatus] = useState<TimelineStatus | null>(null);
   const [paused, setPaused] = useState(false);
   const [saved, setSaved] = useState<DraftBlock[]>([]);
   const [draft, setDraft] = useState<DraftBlock[]>([]);
   const [provider, setProvider] = useState('');
   const [view, setView] = useState<'weekly' | 'once'>('weekly');
+  const [mapZone, setMapZone] = useState('');
   const [day, setDay] = useState<number | null>(null);
+  const [editedWindows, setEditedWindows] = useState<Set<number>>(() => new Set());
   const [selectedKey, setSelectedKey] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<string | number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const weekMapRef = useRef<WeekMapHandle>(null);
   const loaded = useRef(false);
   const etag = useRef<string | undefined>(undefined);
   const latestLoad = useRef({ id: 0 });
@@ -180,6 +187,7 @@ export function TimelinePage() {
           setPaused(result.paused);
           setSaved(blocks);
           setDraft(blocks);
+          setEditedWindows(new Set());
         }
         if (isCurrent()) setNow(Date.now());
       } catch (error) {
@@ -257,12 +265,54 @@ export function TimelinePage() {
       block.weekly && validWeekly(block.weekly) ? [block.weekly.timeZone] : []
     )
   );
-  const sharedZone = zones.size === 1 ? [...zones][0] : undefined;
-  const today = weekdayAt(now, sharedZone ?? localZone);
+  const displayedZone = (zones.has(mapZone) && mapZone) || [...zones][0] || localZone;
+  const mapBlocks = blocks.filter((block) => block.weekly?.timeZone === displayedZone);
+  const nextWindow = (weekdayIndex: number) =>
+    nextWeeklyWindow(
+      weekdayIndex,
+      displayedZone,
+      mapBlocks.flatMap((block) => (block.weekly ? [block.weekly] : []))
+    ) ??
+    windowFromSelection(
+      WEEK.indexOf(weekdayIndex),
+      WEEK.indexOf(weekdayIndex),
+      18,
+      19,
+      displayedZone
+    );
+  const today = weekdayAt(now, displayedZone);
 
   const payload = (list: DraftBlock[]) => list.map(({ key: _key, ...block }) => block);
   const dirty = JSON.stringify(payload(draft)) !== JSON.stringify(payload(saved));
   const invalidWeekly = draft.some((block) => block.weekly && !validWeekly(block.weekly));
+  const priorityConflicts = new Map(
+    draft.flatMap((block, index) => {
+      const { weekly } = block;
+      if (!weekly || !editedWindows.has(block.key) || !validWeekly(weekly)) return [];
+      const peers = draft.filter(
+        (other) =>
+          other.key !== block.key &&
+          other.provider === block.provider &&
+          other.weekly &&
+          validWeekly(other.weekly) &&
+          possibleRoutingConflict(weekly, other.weekly)
+      );
+      if (!peers.length) return [];
+      const first = peers[0];
+      const last = peers[peers.length - 1];
+      return [
+        [
+          block.key,
+          {
+            beforeKey: draft.indexOf(first) < index ? first.key : undefined,
+            afterKey: draft.indexOf(last) > index ? last.key : undefined,
+            crossZone: peers.some((other) => other.weekly?.timeZone !== weekly.timeZone),
+          },
+        ] as const,
+      ];
+    })
+  );
+  const nextPriorityReview = draft.find((block) => priorityConflicts.has(block.key));
   useHeaderRefresh(() => (saving || loading ? undefined : load(dirty)));
 
   const { allowNextNavigation } = useUnsavedChangesGuard({
@@ -319,6 +369,7 @@ export function TimelinePage() {
   };
 
   const focusWindow = (key: number) => {
+    setDay(null);
     setSelectedKey(key);
     requestAnimationFrame(() => {
       const editor = document.getElementById(`timeline-block-${key}`);
@@ -327,38 +378,43 @@ export function TimelinePage() {
     });
   };
 
-  const addBlock = (accountId?: string, startDay = day) => {
+  const addBlock = (origin: HTMLElement, accountId?: string, startDay = day) => {
     const pick = accountId ?? eligibleAccounts[0]?.id;
-    if (!pick) return;
-    const start = startOf(blocks.length);
-    const end = resetAfter([pick], '5h', start) ?? start + 3 * HOUR;
-    const weekdayIndex = startDay ?? today;
-    const weekly =
-      view === 'weekly'
-        ? nextWeeklyWindow(
-            weekdayIndex,
-            sharedZone ?? localZone,
-            blocks.flatMap((block) => (block.weekly ? [block.weekly] : []))
-          )
-        : undefined;
-    if (view === 'weekly' && !weekly) {
-      showNotification(t('timeline.no_free_slot'), 'warning');
+    if (!pick || !eligibleAccounts.some((account) => account.id === pick)) return;
+    if (view === 'weekly') {
+      const weekly = nextWindow(startDay ?? today);
+      weekMapRef.current?.openCreate(weekly, origin, [pick]);
       return;
     }
+    const start = startOf(blocks.length);
+    const end = resetAfter([pick], '5h', start) ?? start + 3 * HOUR;
     const block = withKey({
       provider: current,
       accounts: [pick],
-      until: weekly ? '' : new Date(end).toISOString(),
-      ...(weekly && { weekly }),
+      until: new Date(end).toISOString(),
       strategy: '',
       max5h: DEFAULT_MAX_5H,
       maxWeekly: DEFAULT_MAX_WEEKLY,
     });
     setDraft((list) => [...list, block]);
-    if (weekly) {
-      if (day !== null && day !== weekdayIndex) setDay(null);
-      focusWindow(block.key);
+    focusWindow(block.key);
+  };
+
+  const resolvePriority = (block: DraftBlock, peerKey: number | undefined, after = false) => {
+    if (peerKey !== undefined) {
+      setDraft((list) => {
+        const remaining = list.filter((item) => item.key !== block.key);
+        const peerIndex = remaining.findIndex((item) => item.key === peerKey);
+        if (peerIndex < 0) return list;
+        const index = after ? peerIndex + 1 : peerIndex;
+        return [...remaining.slice(0, index), block, ...remaining.slice(index)];
+      });
     }
+    setEditedWindows((keys) => {
+      const next = new Set(keys);
+      next.delete(block.key);
+      return next;
+    });
   };
 
   const acceptDrop = (event: DragEvent, target: string | number) => {
@@ -472,9 +528,11 @@ export function TimelinePage() {
         <div>
           <h1 className={styles.title}>{t('timeline.title')}</h1>
           <p className={styles.subtitle}>{t('timeline.subtitle')}</p>
-          <p className={styles.subtitle} role="status">
-            {paused && t('timeline.paused_hint')}
-          </p>
+          {paused && (
+            <p className={styles.paused} role="status">
+              {t('timeline.paused_hint')}
+            </p>
+          )}
         </div>
         <div className={styles.headerActions}>
           <Button
@@ -490,35 +548,33 @@ export function TimelinePage() {
               variant="ghost"
               size="sm"
               disabled={saving || loading}
-              onClick={() => setDraft([])}
+              onClick={() =>
+                showConfirmation({
+                  title: t('timeline.clear_all'),
+                  message: t('timeline.clear_message'),
+                  confirmText: t('timeline.clear_all'),
+                  cancelText: t('common.cancel'),
+                  variant: 'danger',
+                  onConfirm: () => {
+                    setDraft([]);
+                    setDay(null);
+                    setSelectedKey(null);
+                  },
+                })
+              }
             >
               {t('timeline.clear_all')}
             </Button>
           )}
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!dirty || saving || loading}
-            onClick={() => setDraft(saved)}
-          >
-            {t('timeline.discard')}
-          </Button>
-          <Button
-            size="sm"
-            disabled={!dirty || saving || loading || invalidWeekly}
-            onClick={() => void save()}
-          >
-            {saving ? t('timeline.saving') : t('timeline.save')}
-          </Button>
         </div>
       </header>
 
       <fieldset
         aria-label={t('timeline.plan_title')}
-        className={styles.editor}
+        className={`${styles.editor} ${dirty ? styles.withSaveBar : ''}`}
         disabled={saving || loading}
       >
-        <nav className={styles.tabs} role="tablist">
+        <nav className={styles.tabs} aria-label={t('timeline.providers')}>
           {providers.map((name) => {
             const count = draft.filter(
               (b) => b.provider === name && (b.weekly || Date.parse(b.until) > now)
@@ -526,8 +582,8 @@ export function TimelinePage() {
             return (
               <button
                 key={name}
-                role="tab"
-                aria-selected={name === current}
+                type="button"
+                aria-pressed={name === current}
                 className={`${styles.tab} ${name === current ? styles.tabActive : ''}`}
                 onClick={() => {
                   setProvider(name);
@@ -542,228 +598,230 @@ export function TimelinePage() {
           })}
         </nav>
 
-        <div className={styles.chips} role="group" aria-label={t('timeline.plan_title')}>
-          {(['weekly', 'once'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className={`${styles.chip} ${view === mode ? styles.chipOn : ''}`}
-              aria-pressed={view === mode}
-              onClick={() => {
-                setView(mode);
-                setDay(null);
-                setSelectedKey(null);
-              }}
-            >
-              {t(`timeline.view_${mode}`)}
-            </button>
-          ))}
-        </div>
-
-        <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>{t('timeline.accounts_title')}</h2>
-          <div className={styles.accounts}>
-            {providerAccounts.map((account) => (
-              <div
-                className={styles.account}
-                key={account.id}
-                draggable={!account.disabled && !saving && !loading}
-                onDragStart={(event) => {
-                  event.dataTransfer.setData(ACCOUNT_DRAG, account.id);
-                  event.dataTransfer.effectAllowed = 'copy';
-                }}
-                onDragEnd={() => setDropTarget(null)}
-              >
-                <div className={styles.accountHead}>
-                  <span className={styles.accountName} title={account.id}>
-                    {account.name}
-                  </span>
-                  {activeIds.has(account.id) && !dirty && (
-                    <span className={`${styles.pill} ${styles.pillActive}`}>
-                      {t('timeline.routing_now')}
-                    </span>
-                  )}
-                  {account.disabled && (
-                    <span className={styles.pill}>{t('timeline.disabled')}</span>
-                  )}
-                  {heldIds.has(account.id) && (
-                    <span className={`${styles.pill} ${styles.pillHeld}`}>
-                      {t('timeline.held')}
-                    </span>
-                  )}
-                </div>
-                <UsageBar
-                  label="5h"
-                  used={account.usage['5h']}
-                  reset={account.resets['5h']}
-                  now={now}
-                />
-                <UsageBar
-                  label={t('timeline.weekly')}
-                  used={account.usage.weekly}
-                  reset={account.resets.weekly}
-                  now={now}
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={account.disabled}
-                  onClick={() => addBlock(account.id)}
-                >
-                  {t('timeline.use_next')}
-                </Button>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className={styles.section}>
+        <section className={styles.schedule}>
           <div className={styles.sectionHead}>
             <h2 className={styles.sectionTitle}>{t('timeline.plan_title')}</h2>
+            {view === 'once' && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!eligibleAccounts.length}
+                onClick={(event) => addBlock(event.currentTarget)}
+              >
+                + {t('timeline.add_block')}
+              </Button>
+            )}
             <span className={styles.summary}>{summary}</span>
           </div>
 
-          {view === 'weekly' && <p className={styles.empty}>{t('timeline.drag_hint')}</p>}
+          <div className={styles.chips} role="group" aria-label={t('timeline.plan_title')}>
+            {(['weekly', 'once'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`${styles.chip} ${view === mode ? styles.chipOn : ''}`}
+                aria-pressed={view === mode}
+                onClick={() => {
+                  setView(mode);
+                  setDay(null);
+                  setSelectedKey(null);
+                }}
+              >
+                {t(`timeline.view_${mode}`)}
+              </button>
+            ))}
+          </div>
           {view === 'weekly' ? (
             <>
-              <div className={styles.boardMeta}>
-                {sharedZone
-                  ? `${t('timeline.time_zone')} · ${sharedZone}`
-                  : zones.size > 1
-                    ? t('timeline.mixed_zones')
-                    : null}
-              </div>
-              <div className={styles.week} role="group" aria-label={t('timeline.view_weekly')}>
-                {WEEK.map((weekdayIndex) => {
-                  const slot = `day-${weekdayIndex}`;
-                  const previousDay = (weekdayIndex + 6) % 7;
-                  const windows = blocks
-                    .flatMap((block) => {
-                      const weekly = block.weekly;
-                      if (!weekly) return [];
-                      const overnight = weekly.end <= weekly.start;
-                      const entries = [];
-                      if (weekly.days.includes(weekdayIndex)) {
-                        entries.push({
-                          block,
-                          start: weekly.start,
-                          end: weekly.end,
-                          overnight,
-                          carry: false,
-                        });
-                      }
-                      if (carriesIntoDay(weekly, weekdayIndex)) {
-                        entries.push({
-                          block,
-                          start: '00:00',
-                          end: weekly.end,
-                          overnight: false,
-                          carry: true,
-                        });
-                      }
-                      return entries;
-                    })
-                    .sort((a, b) => a.start.localeCompare(b.start));
-                  return (
-                    <div
-                      key={weekdayIndex}
-                      className={`${styles.day} ${today === weekdayIndex ? styles.today : ''} ${day === weekdayIndex ? styles.daySelected : ''} ${dropTarget === slot ? styles.dropActive : ''}`}
-                      onDragOver={(event) => acceptDrop(event, slot)}
-                      onDragLeave={leaveDropTarget}
-                      onDrop={(event) =>
-                        dropAccount(event, (id) => {
-                          if (day !== null && day !== weekdayIndex) setDay(null);
-                          addBlock(id, weekdayIndex);
-                        })
-                      }
-                    >
-                      <div className={styles.dayHead}>
-                        <button
-                          type="button"
-                          className={styles.dayLabel}
-                          aria-pressed={day === weekdayIndex}
-                          title={t('timeline.filter_day', {
-                            day: weekday(weekdayIndex, i18n.language),
-                          })}
-                          onClick={() => setDay(day === weekdayIndex ? null : weekdayIndex)}
-                        >
-                          {weekday(weekdayIndex, i18n.language)}
-                          {today === weekdayIndex && (
-                            <small>{t('quota_management.windows_today')}</small>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.dayAdd}
-                          disabled={!eligibleAccounts.length}
-                          aria-label={t('timeline.add_on_day', {
-                            day: weekday(weekdayIndex, i18n.language),
-                          })}
-                          onClick={() => addBlock(undefined, weekdayIndex)}
-                        >
-                          +
-                        </button>
-                      </div>
-                      {windows.map(({ block, start, end, overnight, carry }) => (
-                        <button
-                          type="button"
-                          key={`${block.key}-${carry}`}
-                          className={`${styles.dayWindow} ${carry ? styles.carryWindow : ''} ${selectedKey === block.key ? styles.windowSelected : ''} ${dropTarget === block.key ? styles.dropActive : ''}`}
-                          aria-pressed={selectedKey === block.key}
-                          onClick={() => {
-                            if (day !== null && block.weekly && !coversWeekday(block.weekly, day))
-                              setDay(null);
-                            focusWindow(block.key);
-                          }}
-                          onDragOver={(event) => acceptDrop(event, block.key)}
-                          onDragLeave={leaveDropTarget}
-                          onDrop={(event) =>
-                            dropAccount(event, (id) => {
-                              addAccountToBlock(block, id);
+              {zones.size > 1 && (
+                <label className={styles.boardMeta}>
+                  {t('timeline.map_zone')}
+                  <select
+                    value={displayedZone}
+                    onChange={(event) => setMapZone(event.target.value)}
+                  >
+                    {[...zones].sort().map((zone) => (
+                      <option key={zone}>{zone}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <WeekMap
+                ref={weekMapRef}
+                key={`${current}:${displayedZone}:${saved.map((block) => block.key).join(',')}`}
+                suggestedWindow={nextWindow(day ?? today)}
+                planBlocks={blocks}
+                accounts={providerAccounts}
+                timeZone={displayedZone}
+                now={now}
+                selectedKey={selectedKey}
+                disabled={saving || loading}
+                canCreate={eligibleAccounts.length > 0}
+                onSelect={focusWindow}
+                defaults={{
+                  accounts: eligibleAccounts[0] ? [eligibleAccounts[0].id] : [],
+                  strategy: '',
+                  max5h: DEFAULT_MAX_5H,
+                  maxWeekly: DEFAULT_MAX_WEEKLY,
+                }}
+                onCreate={(quick, openEditor, beforeKey) => {
+                  const block = withKey({ provider: current, until: '', ...quick });
+                  setDraft((list) => {
+                    const index = list.findIndex((item) => item.key === beforeKey);
+                    return index < 0
+                      ? [...list, block]
+                      : [...list.slice(0, index), block, ...list.slice(index)];
+                  });
+                  if (openEditor) focusWindow(block.key);
+                }}
+                onShare={(key, id) => {
+                  const block = blocks.find((item) => item.key === key);
+                  if (block && eligibleAccounts.some((account) => account.id === id)) {
+                    addAccountToBlock(block, id);
+                    focusWindow(key);
+                  }
+                }}
+              />
+              <details className={styles.agenda}>
+                <summary>{t('timeline.browse_days')}</summary>
+                <div className={styles.week} role="group" aria-label={t('timeline.view_weekly')}>
+                  {WEEK.map((weekdayIndex) => {
+                    const slot = `day-${weekdayIndex}`;
+                    const previousDay = (weekdayIndex + 6) % 7;
+                    const windows = blocks
+                      .flatMap((block) => {
+                        const weekly = block.weekly;
+                        if (!weekly) return [];
+                        const overnight = weekly.end <= weekly.start;
+                        const entries = [];
+                        if (weekly.days.includes(weekdayIndex)) {
+                          entries.push({
+                            block,
+                            start: weekly.start,
+                            end: weekly.end,
+                            overnight,
+                            carry: false,
+                          });
+                        }
+                        if (carriesIntoDay(weekly, weekdayIndex)) {
+                          entries.push({
+                            block,
+                            start: '00:00',
+                            end: weekly.end,
+                            overnight: false,
+                            carry: true,
+                          });
+                        }
+                        return entries;
+                      })
+                      .sort((a, b) => a.start.localeCompare(b.start));
+                    return (
+                      <div
+                        key={weekdayIndex}
+                        className={`${styles.day} ${today === weekdayIndex ? styles.today : ''} ${day === weekdayIndex ? styles.daySelected : ''} ${dropTarget === slot ? styles.dropActive : ''}`}
+                        onDragOver={(event) => acceptDrop(event, slot)}
+                        onDragLeave={leaveDropTarget}
+                        onDrop={(event) =>
+                          dropAccount(event, (id) => {
+                            if (day !== null && day !== weekdayIndex) setDay(null);
+                            addBlock(event.currentTarget, id, weekdayIndex);
+                          })
+                        }
+                      >
+                        <div className={styles.dayHead}>
+                          <button
+                            type="button"
+                            className={styles.dayLabel}
+                            aria-pressed={day === weekdayIndex}
+                            title={t('timeline.filter_day', {
+                              day: weekday(weekdayIndex, i18n.language),
+                            })}
+                            onClick={() => setDay(day === weekdayIndex ? null : weekdayIndex)}
+                          >
+                            {weekday(weekdayIndex, i18n.language)}
+                            {today === weekdayIndex && (
+                              <small>{t('quota_management.windows_today')}</small>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.dayAdd}
+                            disabled={!eligibleAccounts.length}
+                            aria-label={t('timeline.add_on_day', {
+                              day: weekday(weekdayIndex, i18n.language),
+                            })}
+                            onClick={(event) =>
+                              addBlock(event.currentTarget, undefined, weekdayIndex)
+                            }
+                          >
+                            +
+                          </button>
+                        </div>
+                        {windows.map(({ block, start, end, overnight, carry }) => (
+                          <button
+                            type="button"
+                            key={`${block.key}-${carry}`}
+                            className={`${styles.dayWindow} ${carry ? styles.carryWindow : ''} ${selectedKey === block.key ? styles.windowSelected : ''} ${dropTarget === block.key ? styles.dropActive : ''}`}
+                            aria-pressed={selectedKey === block.key}
+                            onClick={() => {
                               if (day !== null && block.weekly && !coversWeekday(block.weekly, day))
                                 setDay(null);
                               focusWindow(block.key);
-                            })
-                          }
-                        >
-                          {start}–{end}
-                          {overnight ? ' +1' : ''}
-                          {carry && (
-                            <small>
-                              {t('timeline.carry_from_day', {
-                                day: weekday(previousDay, i18n.language),
-                              })}
-                            </small>
-                          )}
-                          <span
-                            title={block.accounts
-                              .map((id) => accountsById.get(id)?.name ?? id)
-                              .join(', ')}
+                            }}
+                            onDragOver={(event) => acceptDrop(event, block.key)}
+                            onDragLeave={leaveDropTarget}
+                            onDrop={(event) =>
+                              dropAccount(event, (id) => {
+                                addAccountToBlock(block, id);
+                                if (
+                                  day !== null &&
+                                  block.weekly &&
+                                  !coversWeekday(block.weekly, day)
+                                )
+                                  setDay(null);
+                                focusWindow(block.key);
+                              })
+                            }
                           >
-                            {block.accounts
-                              .map((id) => accountsById.get(id)?.name ?? id)
-                              .join(', ')}
-                          </span>
-                          {(!sharedZone || sharedZone !== block.weekly?.timeZone) && (
-                            <small>{block.weekly?.timeZone}</small>
-                          )}
-                          {block.accounts.length > 1 && (
-                            <small>
-                              {t(
-                                block.strategy === 'round-robin'
-                                  ? 'timeline.mode_round_robin'
-                                  : block.strategy === 'fill-first'
-                                    ? 'timeline.mode_fill_first'
-                                    : 'timeline.mode_default'
-                              )}
-                            </small>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
+                            {start}–{end}
+                            {overnight ? ' +1' : ''}
+                            {carry && (
+                              <small>
+                                {t('timeline.carry_from_day', {
+                                  day: weekday(previousDay, i18n.language),
+                                })}
+                              </small>
+                            )}
+                            <span
+                              title={block.accounts
+                                .map((id) => accountsById.get(id)?.name ?? id)
+                                .join(', ')}
+                            >
+                              {block.accounts
+                                .map((id) => accountsById.get(id)?.name ?? id)
+                                .join(', ')}
+                            </span>
+                            {displayedZone !== block.weekly?.timeZone && (
+                              <small>{block.weekly?.timeZone}</small>
+                            )}
+                            {block.accounts.length > 1 && (
+                              <small>
+                                {t(
+                                  block.strategy === 'round-robin'
+                                    ? 'timeline.mode_round_robin'
+                                    : block.strategy === 'fill-first'
+                                      ? 'timeline.mode_fill_first'
+                                      : 'timeline.mode_default'
+                                )}
+                              </small>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
               <p className={styles.empty}>{t('timeline.weekly_precedence')}</p>
             </>
           ) : (
@@ -800,6 +858,9 @@ export function TimelinePage() {
             </p>
           )}
 
+          {visibleBlocks.length > 0 && (
+            <h3 className={styles.sectionTitle}>{t('timeline.block_order')}</h3>
+          )}
           <ol className={styles.blocks}>
             {visibleBlocks.map((block) => {
               const index = blocks.indexOf(block);
@@ -816,6 +877,8 @@ export function TimelinePage() {
               const weekly = block.weekly;
               const invalid = end <= start && states[index] !== 'ended';
               const state = states[index];
+              const expanded = selectedKey === block.key;
+              const conflict = priorityConflicts.get(block.key);
               return (
                 <li
                   key={block.key}
@@ -884,116 +947,269 @@ export function TimelinePage() {
                     </span>
                   </div>
 
-                  <AccountFields
-                    block={block}
-                    accountsById={accountsById}
-                    eligibleAccounts={eligibleAccounts}
-                    onChange={(patch) => updateBlock(block.key, patch)}
-                    onRemove={() => removeBlock(block.key)}
-                  />
-
-                  {weekly ? (
-                    <WeeklyFields
-                      weekly={weekly}
-                      onChange={(next) => {
-                        if (day !== null && !coversWeekday(next, day)) setDay(null);
-                        updateBlock(block.key, { weekly: next });
-                      }}
+                  <button
+                    type="button"
+                    className={styles.blockToggle}
+                    aria-expanded={expanded}
+                    aria-controls={`timeline-fields-${block.key}`}
+                    onClick={() => setSelectedKey(expanded ? null : block.key)}
+                  >
+                    <span>
+                      {block.accounts.map((id) => accountsById.get(id)?.name ?? id).join(', ')}
+                    </span>
+                    <span>{t(expanded ? 'timeline.hide_details' : 'timeline.edit_block')}</span>
+                  </button>
+                  <div
+                    id={`timeline-fields-${block.key}`}
+                    className={styles.blockFields}
+                    hidden={!expanded}
+                  >
+                    <AccountFields
+                      block={block}
+                      accountsById={accountsById}
+                      eligibleAccounts={eligibleAccounts}
+                      onChange={(patch) => updateBlock(block.key, patch)}
+                      onRemove={() => removeBlock(block.key)}
                     />
-                  ) : (
-                    <div className={styles.field}>
-                      <span className={styles.fieldLabel}>{t('timeline.ends_at')}</span>
-                      <div className={styles.chips}>
-                        {presets.map((preset) => {
-                          const on = preset.at !== null && Math.abs(preset.at - end) < 60_000;
-                          return (
-                            <button
-                              key={preset.label}
-                              type="button"
-                              disabled={preset.at === null}
-                              className={`${styles.chip} ${on ? styles.chipOn : ''}`}
-                              onClick={() =>
-                                preset.at !== null &&
-                                updateBlock(block.key, { until: new Date(preset.at).toISOString() })
-                              }
-                            >
-                              {preset.label}
-                            </button>
-                          );
-                        })}
-                        <input
-                          type="datetime-local"
-                          aria-label={t('timeline.ends_at')}
-                          className={styles.dateInput}
-                          value={toLocalInput(block.until)}
-                          onChange={(event) => {
-                            const at = Date.parse(event.target.value);
-                            if (!Number.isNaN(at))
-                              updateBlock(block.key, { until: new Date(at).toISOString() });
-                          }}
-                        />
-                      </div>
-                      {invalid && (
-                        <span className={styles.error}>{t('timeline.ends_before_start')}</span>
-                      )}
-                    </div>
-                  )}
 
-                  <div className={styles.field}>
-                    <span className={styles.fieldLabel}>{t('timeline.or_when_usage')}</span>
-                    <div className={styles.limits}>
-                      {(
-                        [
-                          ['max5h', '5h'],
-                          ['maxWeekly', t('timeline.weekly')],
-                        ] as const
-                      ).map(([field, label]) => (
-                        <label key={field} className={styles.limit}>
-                          <span>{label} ≤</span>
+                    {weekly ? (
+                      <WeeklyFields
+                        weekly={weekly}
+                        onChange={(next) => {
+                          if (day !== null && !coversWeekday(next, day)) setDay(null);
+                          setEditedWindows((keys) => new Set(keys).add(block.key));
+                          updateBlock(block.key, { weekly: next });
+                        }}
+                      />
+                    ) : (
+                      <div className={styles.field}>
+                        <span className={styles.fieldLabel}>{t('timeline.ends_at')}</span>
+                        <div className={styles.chips}>
+                          {presets.map((preset) => {
+                            const on = preset.at !== null && Math.abs(preset.at - end) < 60_000;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                disabled={preset.at === null}
+                                className={`${styles.chip} ${on ? styles.chipOn : ''}`}
+                                onClick={() =>
+                                  preset.at !== null &&
+                                  updateBlock(block.key, {
+                                    until: new Date(preset.at).toISOString(),
+                                  })
+                                }
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
                           <input
-                            type="number"
-                            min={0}
-                            max={99}
-                            step={1}
-                            placeholder={t('timeline.off')}
-                            // Edited as "% left"; stored as the used share the backend checks.
-                            value={block[field] ? 100 - block[field] : ''}
+                            type="datetime-local"
+                            aria-label={t('timeline.ends_at')}
+                            className={styles.dateInput}
+                            value={toLocalInput(block.until)}
                             onChange={(event) => {
-                              const left = event.target.valueAsNumber;
-                              updateBlock(block.key, {
-                                [field]: Number.isNaN(left)
-                                  ? 0
-                                  : 100 - Math.min(99, Math.max(0, left)),
-                              });
+                              const at = Date.parse(event.target.value);
+                              if (!Number.isNaN(at))
+                                updateBlock(block.key, { until: new Date(at).toISOString() });
                             }}
                           />
-                          <span>%</span>
-                        </label>
-                      ))}
+                        </div>
+                        {invalid && (
+                          <span className={styles.error}>{t('timeline.ends_before_start')}</span>
+                        )}
+                      </div>
+                    )}
+
+                    {conflict && (
+                      <div className={styles.priorityNotice}>
+                        <p>
+                          {t(
+                            conflict.crossZone
+                              ? 'timeline.quick_conflict_zones'
+                              : 'timeline.quick_conflict'
+                          )}
+                        </p>
+                        <div className={styles.headerActions}>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => resolvePriority(block, conflict.beforeKey)}
+                          >
+                            {t('timeline.quick_priority_first')}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => resolvePriority(block, conflict.afterKey, true)}
+                          >
+                            {t('timeline.quick_priority_last')}
+                          </Button>
+                          {conflict.beforeKey !== undefined && conflict.afterKey !== undefined && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => resolvePriority(block, undefined)}
+                            >
+                              {t('timeline.keep_current_priority')}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className={styles.field}>
+                      <span className={styles.fieldLabel}>{t('timeline.or_when_usage')}</span>
+                      <div className={styles.limits}>
+                        {(
+                          [
+                            ['max5h', '5h'],
+                            ['maxWeekly', t('timeline.weekly')],
+                          ] as const
+                        ).map(([field, label]) => (
+                          <label key={field} className={styles.limit}>
+                            <span>{label} ≤</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={99}
+                              step={1}
+                              placeholder={t('timeline.off')}
+                              // Edited as "% left"; stored as the used share the backend checks.
+                              value={block[field] ? 100 - block[field] : ''}
+                              onChange={(event) => {
+                                const left = event.target.valueAsNumber;
+                                updateBlock(block.key, {
+                                  [field]: Number.isNaN(left)
+                                    ? 0
+                                    : 100 - Math.min(99, Math.max(0, left)),
+                                });
+                              }}
+                            />
+                            <span>%</span>
+                          </label>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </li>
               );
             })}
           </ol>
-
-          <div
-            className={`${styles.addRow} ${dropTarget === 'new' ? styles.dropActive : ''}`}
-            onDragOver={(event) => acceptDrop(event, 'new')}
-            onDragLeave={leaveDropTarget}
-            onDrop={(event) => dropAccount(event, (id) => addBlock(id))}
-          >
-            <Button
-              variant="secondary"
-              disabled={!eligibleAccounts.length}
-              onClick={() => addBlock()}
-            >
-              + {t('timeline.add_block')}
-            </Button>
-            <span className={styles.muted}>{t('timeline.drop_new')}</span>
-          </div>
         </section>
+        <aside className={styles.accountPanel}>
+          <h2 className={styles.sectionTitle}>{t('timeline.accounts_title')}</h2>
+          <div className={styles.accounts}>
+            {providerAccounts.map((account) => (
+              <div
+                className={styles.account}
+                key={account.id}
+                draggable={!account.disabled && !saving && !loading}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(ACCOUNT_DRAG, account.id);
+                  event.dataTransfer.effectAllowed = 'copy';
+                }}
+                onDragEnd={() => setDropTarget(null)}
+              >
+                <div className={styles.accountHead}>
+                  <span className={styles.accountName} title={account.id}>
+                    {account.name}
+                  </span>
+                  {activeIds.has(account.id) && (
+                    <span className={`${styles.pill} ${styles.pillActive}`}>
+                      {t('timeline.routing_now')}
+                    </span>
+                  )}
+                  {account.disabled && (
+                    <span className={styles.pill}>{t('timeline.disabled')}</span>
+                  )}
+                  {heldIds.has(account.id) && (
+                    <span className={`${styles.pill} ${styles.pillHeld}`}>
+                      {t('timeline.held')}
+                    </span>
+                  )}
+                </div>
+                <UsageBar
+                  label="5h"
+                  used={account.usage['5h']}
+                  reset={account.resets['5h']}
+                  now={now}
+                />
+                <UsageBar
+                  label={t('timeline.weekly')}
+                  used={account.usage.weekly}
+                  reset={account.resets.weekly}
+                  now={now}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={account.disabled}
+                  onClick={(event) => addBlock(event.currentTarget, account.id)}
+                >
+                  {t('timeline.use_next')}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </aside>
       </fieldset>
+      {dirty &&
+        createPortal(
+          <div className={styles.saveBar}>
+            <span className={styles.dirty} role="status">
+              {t(
+                invalidWeekly
+                  ? 'timeline.invalid_weekly'
+                  : nextPriorityReview
+                    ? 'timeline.review_priority'
+                    : 'timeline.unsaved_title'
+              )}
+            </span>
+            <div className={styles.headerActions}>
+              {nextPriorityReview && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={saving || loading}
+                  onClick={() => {
+                    setProvider(nextPriorityReview.provider);
+                    setView('weekly');
+                    if (nextPriorityReview.weekly) setMapZone(nextPriorityReview.weekly.timeZone);
+                    focusWindow(nextPriorityReview.key);
+                  }}
+                >
+                  {t('timeline.review_block')}
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={saving || loading}
+                onClick={() => {
+                  setDraft(saved);
+                  setEditedWindows(new Set());
+                  setDay(null);
+                  setSelectedKey(null);
+                }}
+              >
+                {t('timeline.discard')}
+              </Button>
+              <Button
+                size="sm"
+                disabled={saving || loading || invalidWeekly || !!nextPriorityReview}
+                onClick={() => void save()}
+              >
+                {saving ? t('timeline.saving') : t('timeline.save')}
+              </Button>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
