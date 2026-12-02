@@ -51,13 +51,14 @@ describe('relativeTimeParts', () => {
 });
 
 describe('formatRelativeInstant', () => {
-  it('shows two units without rounding', () => {
-    const HOUR = 3_600_000;
-    expect(formatRelativeInstant(NOW + 2 * HOUR + 40 * 60_000, NOW, 'en')).toBe('2 hr 40 min');
-    expect(formatRelativeInstant(NOW + 8 * DAY_MS + 3 * HOUR + 20 * 60_000, NOW, 'en')).toBe(
+  test('shows two units without rounding', () => {
+    expect(formatRelativeInstant(NOW + 2 * HOUR_MS + 40 * MINUTE_MS, NOW, 'en')).toBe(
+      '2 hr 40 min'
+    );
+    expect(formatRelativeInstant(NOW + 8 * DAY_MS + 3 * HOUR_MS + 20 * MINUTE_MS, NOW, 'en')).toBe(
       '8 days 3 hr'
     );
-    expect(formatRelativeInstant(NOW + 40 * 60_000, NOW, 'en')).toBe('40 min');
+    expect(formatRelativeInstant(NOW + 40 * MINUTE_MS, NOW, 'en')).toBe('40 min');
   });
 
   test('renders in the requested locale', () => {
