@@ -40,6 +40,7 @@ describe('refresh-all list handoff', () => {
 describe('resolveQuotaProviderType', () => {
   test('maps provider aliases, rejects unsupported files and keeps disabled ones', () => {
     expect(resolveQuotaProviderType(file('a', 'grok'))).toBe('xai');
+    expect(resolveQuotaProviderType(file('a', 'copilot'))).toBe('copilot');
     expect(resolveQuotaProviderType(file('a', 'antigravity'))).toBe('antigravity');
     expect(resolveQuotaProviderType(file('a', 'gemini'))).toBeNull();
     expect(resolveQuotaProviderType(file('a', 'claude', { disabled: true }))).toBe('claude');
@@ -79,7 +80,9 @@ describe('buildTabCounts', () => {
       xai: 1,
       kimi: 1,
       devin: 0,
+      'google-ultra': 0,
       meta: 0,
+      copilot: 0,
       plugin: 0,
     });
   });

@@ -11,6 +11,7 @@ import {
   commitIfQuotaCacheCurrent,
   useNotificationStore,
 } from '@/stores';
+import { confirmResetCredit } from '../providers/codex/confirmResetCredit';
 import type { AuthFileItem } from '@/types';
 import { getStatusFromError } from '@/utils/quota';
 import { getQuotaCacheKey } from '@/utils/quota/identity';
@@ -27,7 +28,6 @@ export function useQuotaActions(
 ) {
   const { t } = useTranslation();
   const showNotification = useNotificationStore((state) => state.showNotification);
-  const showConfirmation = useNotificationStore((state) => state.showConfirmation);
   const [resettingQuotaName, setResettingQuotaName] = useState<string | null>(null);
 
   const refreshQuota = useCallback(
@@ -64,7 +64,7 @@ export function useQuotaActions(
         commitIfQuotaCacheCurrent(cacheGeneration, () => {
           setQuota((prev) => ({
             ...prev,
-            [cacheKey]: adapter.buildErrorState(message, status),
+            [cacheKey]: adapter.buildErrorState(message, status, err),
           }));
           showNotification(
             t('auth_files.quota_refresh_failed', {
@@ -85,29 +85,37 @@ export function useQuotaActions(
       if (!resetQuotaFn) return;
       if (disableControls || file.disabled) return;
       const cacheKey = getQuotaCacheKey(file);
-      if (getQuotaState(adapter, file)?.status === 'loading') return;
-      if (resettingQuotaName === cacheKey) return;
+      const quota = getQuotaState(adapter, file);
+      if (quota?.status === 'loading' || resettingQuotaName === cacheKey) return;
 
-      showConfirmation({
-        title: t('codex_quota.reset_confirm_title'),
-        message: t('codex_quota.reset_confirm_message', { name: displayNameFor(file.name) }),
-        confirmText: t('codex_quota.reset_confirm_button'),
-        variant: 'primary',
-        onConfirm: async () => {
+      confirmResetCredit(
+        { ...file, name: displayNameFor(file.name) },
+        quota,
+        t,
+        async (creditId) => {
+          // A refresh or credential invalidation can replace the list while the picker is open.
+          if (getQuotaState(adapter, file) !== quota) {
+            showNotification(t('codex_quota.reset_credit_unavailable'), 'warning');
+            return;
+          }
           const cacheGeneration = captureQuotaCacheGeneration(file.name);
           const setQuota = getQuotaSetter(adapter);
           setResettingQuotaName(cacheKey);
           try {
-            const data = await resetQuotaFn(file, t);
+            const state = await resetQuotaFn(file, t, creditId);
             commitIfQuotaCacheCurrent(cacheGeneration, () => {
               setQuota((prev) => ({
                 ...prev,
-                [cacheKey]: adapter.buildSuccessState(data),
+                [cacheKey]: state,
               }));
-              showNotification(
-                t('codex_quota.reset_success', { name: displayNameFor(file.name) }),
-                'success'
-              );
+              if (state.status === 'error') {
+                showNotification(state.error ?? t('common.unknown_error'), 'warning');
+              } else {
+                showNotification(
+                  t('codex_quota.reset_success', { name: displayNameFor(file.name) }),
+                  'success'
+                );
+              }
             });
           } catch (err: unknown) {
             const message = err instanceof Error ? err.message : t('common.unknown_error');
@@ -123,10 +131,10 @@ export function useQuotaActions(
           } finally {
             setResettingQuotaName((current) => (current === cacheKey ? null : current));
           }
-        },
-      });
+        }
+      );
     },
-    [disableControls, displayNameFor, resettingQuotaName, showConfirmation, showNotification, t]
+    [disableControls, displayNameFor, resettingQuotaName, showNotification, t]
   );
 
   return { resettingQuotaName, refreshQuota, resetQuota };

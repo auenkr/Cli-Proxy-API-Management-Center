@@ -1,3 +1,4 @@
+import { ClaudeResetGrantDialog } from '@/features/quota/providers/claude/ClaudeResetGrantDialog';
 /**
  * Ledger view: credentials grouped by provider, one row each, with the shared
  * limits as columns ("55% left · Resets in 19h 12m"). Replaces the card grid.
@@ -220,7 +221,7 @@ function LedgerRow(
   const claudeReset = useClaudeResetGrants(
     file,
     entry.type === 'claude' && status !== 'idle',
-    !canRefresh || loading || resetting,
+    !canRefresh || isDisabledAuthFile(file) || loading || resetting,
     quota,
     () => onRefresh(entry),
     name
@@ -265,7 +266,9 @@ function LedgerRow(
     Boolean(adapter.canResetQuota?.(quota));
   const showBolt = entry.type === 'claude' ? status !== 'idle' : canCodexReset;
   const boltDisabled =
-    entry.type === 'claude' ? claudeReset.blocked : !canRefresh || loading || resetting;
+    entry.type === 'claude'
+      ? claudeReset.blocked
+      : !canRefresh || isDisabledAuthFile(file) || loading || resetting;
   const boltBusy = entry.type === 'claude' ? claudeReset.busy : resetting;
   const boltTitle =
     entry.type === 'claude'
@@ -359,7 +362,7 @@ function LedgerRow(
             type="button"
             className={styles.iconBtn}
             disabled={boltDisabled}
-            onClick={entry.type === 'claude' ? claudeReset.confirm : () => onReset(entry)}
+            onClick={entry.type === 'claude' ? claudeReset.openDialog : () => onReset(entry)}
             title={boltTitle}
             aria-label={boltTitle}
           >
@@ -378,6 +381,22 @@ function LedgerRow(
         >
           <IconRefreshCw size={15} className={loading ? styles.spinning : undefined} />
         </button>
+        {entry.type === 'claude' && (
+          <ClaudeResetGrantDialog
+            open={claudeReset.open}
+            grants={claudeReset.grants}
+            selected={claudeReset.selected}
+            canRedeemGrant={claudeReset.canRedeemGrant}
+            onSelect={claudeReset.selectGrant}
+            busy={claudeReset.busy}
+            loading={claudeReset.loading}
+            pendingGrantId={claudeReset.pendingGrantId}
+            message={claudeReset.message}
+            name={name}
+            onConfirm={() => void claudeReset.confirm()}
+            onClose={claudeReset.closeDialog}
+          />
+        )}
       </td>
     </tr>
   );

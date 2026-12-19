@@ -23,7 +23,7 @@ describe('auth file card presentation contract', () => {
     expect(source).toContain('title={display(identity.fullName)}');
   });
 
-  test('uses one footer toggle and credential-specific accessible names', () => {
+  test('uses footer toggles and credential-specific accessible names', () => {
     const header = source.split('<header')[1].split('</header>')[0];
     const footer = source.split('<footer')[1].split('</footer>')[0];
     // The enable switch plus the Claude/Codex official-client-only switch, both in the footer.
@@ -55,7 +55,7 @@ describe('auth file card presentation contract', () => {
       new URL('../src/features/authFiles/components/AuthFileDetailsSheet.tsx', import.meta.url),
       'utf8'
     );
-    expect(detailsSource).toContain('i18nKey="auth_files.weight_hint"');
+    expect(detailsSource).toContain('i18nKey="auth_files.weight_strategy_note"');
 
     for (const locale of ['en', 'zh-CN', 'zh-TW', 'ru']) {
       const { auth_files: messages } = JSON.parse(
@@ -63,9 +63,9 @@ describe('auth file card presentation contract', () => {
       ) as { auth_files: Record<string, string> };
       expect(messages.weight_tooltip).toBeTruthy();
       expect(messages.weight_tooltip).not.toMatch(/<[^>]+>/);
-      expect(messages.weight_hint).toContain('<settingsLink>');
-      expect(messages.weight_hint).toContain('</settingsLink>');
-      expect(messages.weight_tooltip).toBe(messages.weight_hint.replace(/<\/?settingsLink>/g, ''));
+      expect(messages.weight_strategy_note).toContain('<settingsLink>');
+      expect(messages.weight_strategy_note).toContain('</settingsLink>');
+      expect(messages.weight_hint).toBeTruthy();
     }
   });
 
