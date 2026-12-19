@@ -75,7 +75,6 @@ const sidebarIcons: Record<string, ReactNode> = {
 interface SidebarNavLinkItem {
   kind?: 'link';
   path: string;
-  end?: boolean;
   labelKey?: string;
   metaKey?: string;
   label?: string;
@@ -642,16 +641,9 @@ export function MainLayout() {
         },
         {
           path: '/routing',
-          end: true,
           labelKey: 'nav.routing',
           metaKey: 'nav_meta.routing',
           icon: sidebarIcons.routing,
-        },
-        {
-          path: '/routing/timeline',
-          labelKey: 'nav.timeline',
-          metaKey: 'nav_meta.timeline',
-          icon: sidebarIcons.quota,
         },
         ...(isApiKeyFunConfigured ? [quickStartNavItem] : []),
       ],
@@ -885,7 +877,6 @@ export function MainLayout() {
       <NavLink
         key={item.path}
         to={item.path}
-        end={item.end}
         className={({ isActive }) => `${className} ${isActive ? 'active' : ''}`}
         onClick={() => {
           focusedRailItemRef.current = null;
