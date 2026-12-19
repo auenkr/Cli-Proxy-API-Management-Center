@@ -62,6 +62,21 @@ export function buildLedgerLimits(
     });
   }
 
+  if (provider === 'copilot') {
+    const percent = (quota as { data?: { percentRemaining?: number } }).data?.percentRemaining;
+    return finite(percent)
+      ? [
+          {
+            id: 'premium',
+            label: '',
+            labelKey: 'copilot_quota.premium',
+            remaining: clamp(percent),
+            resetAtMs: null,
+          },
+        ]
+      : [];
+  }
+
   if (provider === 'xai') {
     const billing = (
       quota as { billing?: { usagePercent?: number | null; resetAtMs?: number | null } | null }
@@ -77,7 +92,7 @@ export function buildLedgerLimits(
     ];
   }
 
-  if (provider === 'antigravity' || provider === 'plugin') {
+  if (provider === 'antigravity' || provider === 'plugin' || provider === 'google-ultra') {
     const groups =
       (
         quota as {
@@ -100,6 +115,7 @@ export function buildLedgerLimits(
           {
             id: `${group.id ?? groupIndex}:${bucket.id ?? bucket.label ?? index}`,
             label: [group.label, bucket.label].filter(Boolean).join(' · '),
+            ...(provider === 'google-ultra' ? { labelKey: bucket.label } : {}),
             remaining: clamp(Math.round(bucket.remainingFraction * 100)),
             resetAtMs: resetOf(bucket.resetAtMs),
           },

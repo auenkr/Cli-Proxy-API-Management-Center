@@ -2697,9 +2697,9 @@
   "quota_cost": {
     "requests": "{{count}} requests",
     "estimate": "API estimate",
-    "range_24h": "24h",
-    "range_days": "{{count}}d",
-    "tokens": "tokens",
+    "range_24h": "24 giờ qua",
+    "range_days": "{{count}} ngày",
+    "tokens": "Token",
     "hourly_cost": "Hourly cost",
     "daily_cost": "Daily cost",
     "processed": "Processed tokens",
@@ -2720,6 +2720,15 @@
     "share": "Share",
     "unpriced": "No price",
     "unpriced_note": "Some models have no known price and are excluded from cost. Add them to model-pricing.json next to the config file (USD per 1M tokens: input, cache_read, cache_write, output).",
-    "empty": "No usage recorded yet for this range. Costs appear after requests pass through the proxy."
+    "empty": "No usage recorded yet for this range. Costs appear after requests pass through the proxy.",
+    "all_keys": "Tất cả khóa API",
+    "all_providers": "Tất cả nhà cung cấp",
+    "limits": "Hạn mức",
+    "totals": "Tổng",
+    "tokens_by_type": "Token theo loại",
+    "hourly_tokens": "Token xử lý theo giờ",
+    "daily_tokens": "Token xử lý theo ngày",
+    "other_output": "Đầu ra khác",
+    "no_limits": "Không có thông tin hạn mức"
   }
 }

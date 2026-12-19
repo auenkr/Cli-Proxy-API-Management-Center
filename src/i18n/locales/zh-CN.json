@@ -2688,9 +2688,9 @@
   "quota_cost": {
     "requests": "{{count}} requests",
     "estimate": "API estimate",
-    "range_24h": "24h",
-    "range_days": "{{count}}d",
-    "tokens": "tokens",
+    "range_24h": "过去 24 小时",
+    "range_days": "{{count}} 天",
+    "tokens": "令牌",
     "hourly_cost": "Hourly cost",
     "daily_cost": "Daily cost",
     "processed": "Processed tokens",
@@ -2711,6 +2711,15 @@
     "share": "Share",
     "unpriced": "No price",
     "unpriced_note": "Some models have no known price and are excluded from cost. Add them to model-pricing.json next to the config file (USD per 1M tokens: input, cache_read, cache_write, output).",
-    "empty": "No usage recorded yet for this range. Costs appear after requests pass through the proxy."
+    "empty": "No usage recorded yet for this range. Costs appear after requests pass through the proxy.",
+    "all_keys": "全部 API 密钥",
+    "all_providers": "所有提供商",
+    "limits": "限额",
+    "totals": "总计",
+    "tokens_by_type": "按类型统计令牌",
+    "hourly_tokens": "每小时处理的令牌",
+    "daily_tokens": "每日处理的令牌",
+    "other_output": "其他输出",
+    "no_limits": "暂无限额信息"
   }
 }

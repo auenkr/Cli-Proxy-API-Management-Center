@@ -2688,9 +2688,9 @@
   "quota_cost": {
     "requests": "{{count}} requests",
     "estimate": "API estimate",
-    "range_24h": "24h",
-    "range_days": "{{count}}d",
-    "tokens": "tokens",
+    "range_24h": "過去 24 小時",
+    "range_days": "{{count}} 天",
+    "tokens": "權杖",
     "hourly_cost": "Hourly cost",
     "daily_cost": "Daily cost",
     "processed": "Processed tokens",
@@ -2711,6 +2711,15 @@
     "share": "Share",
     "unpriced": "No price",
     "unpriced_note": "Some models have no known price and are excluded from cost. Add them to model-pricing.json next to the config file (USD per 1M tokens: input, cache_read, cache_write, output).",
-    "empty": "No usage recorded yet for this range. Costs appear after requests pass through the proxy."
+    "empty": "No usage recorded yet for this range. Costs appear after requests pass through the proxy.",
+    "all_keys": "所有 API 金鑰",
+    "all_providers": "所有供應商",
+    "limits": "限額",
+    "totals": "總計",
+    "tokens_by_type": "依類型統計權杖",
+    "hourly_tokens": "每小時處理的權杖",
+    "daily_tokens": "每日處理的權杖",
+    "other_output": "其他輸出",
+    "no_limits": "暫無限額資訊"
   }
 }

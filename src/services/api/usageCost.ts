@@ -19,6 +19,8 @@ export interface UsageCostCosts {
 }
 
 export interface UsageCostReport {
+  provider_options: string[];
+  key_options: Record<string, string>;
   since: number;
   until: number;
   requests: number;
@@ -26,7 +28,12 @@ export interface UsageCostReport {
   costs: UsageCostCosts;
   cache_savings: number;
   unpriced_tokens: number;
-  hourly: Array<{ hour: number; total: number; by_provider: Record<string, number> }>;
+  hourly: Array<{
+    hour: number;
+    total: number;
+    by_provider: Record<string, number>;
+    tokens_by_provider: Record<string, number>;
+  }>;
   models: Array<{
     provider: string;
     model: string;
@@ -54,9 +61,9 @@ export interface UsageCostReport {
 }
 
 export const usageCostApi = {
-  get: (days: number) =>
+  get: (days: number, provider = '', keyId = '') =>
     apiClient.get<UsageCostReport>('/observability/usage/cost', {
-      params: { days },
+      params: { days, provider: provider || undefined, key_id: keyId || undefined },
       timeout: 15 * 1000,
     }),
 };

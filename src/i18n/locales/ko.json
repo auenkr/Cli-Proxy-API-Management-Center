@@ -2697,9 +2697,9 @@
   "quota_cost": {
     "requests": "{{count}} requests",
     "estimate": "API estimate",
-    "range_24h": "24h",
-    "range_days": "{{count}}d",
-    "tokens": "tokens",
+    "range_24h": "지난 24시간",
+    "range_days": "{{count}}일",
+    "tokens": "토큰",
     "hourly_cost": "Hourly cost",
     "daily_cost": "Daily cost",
     "processed": "Processed tokens",
@@ -2720,6 +2720,15 @@
     "share": "Share",
     "unpriced": "No price",
     "unpriced_note": "Some models have no known price and are excluded from cost. Add them to model-pricing.json next to the config file (USD per 1M tokens: input, cache_read, cache_write, output).",
-    "empty": "No usage recorded yet for this range. Costs appear after requests pass through the proxy."
+    "empty": "No usage recorded yet for this range. Costs appear after requests pass through the proxy.",
+    "all_keys": "모든 API 키",
+    "all_providers": "모든 제공업체",
+    "limits": "한도",
+    "totals": "합계",
+    "tokens_by_type": "유형별 토큰",
+    "hourly_tokens": "시간별 처리 토큰",
+    "daily_tokens": "일별 처리 토큰",
+    "other_output": "기타 출력",
+    "no_limits": "한도 정보 없음"
   }
 }
